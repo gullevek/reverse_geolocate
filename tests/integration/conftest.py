@@ -54,7 +54,10 @@ class SkippedIntegrationTest(pytest.Item):
 
 
 class SkippedIntegrationFile(pytest.File):
-    """collects the test functions from the source (not imported), parametrized tests count once"""
+    """
+    collects the test functions from the source (not imported), parametrized tests count once
+    from_parent: pytest declares the arguments as untyped **kw, the pyright ignores are for that
+    """
 
     @override
     def collect(self) -> list[pytest.Item]:
@@ -62,10 +65,10 @@ class SkippedIntegrationFile(pytest.File):
         items: list[pytest.Item] = []
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
-                items.append(SkippedIntegrationTest.from_parent(self, name=node.name))
+                items.append(SkippedIntegrationTest.from_parent(self, name=node.name))  # pyright: ignore[reportUnknownMemberType]
             elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
                 items.extend(
-                    SkippedIntegrationTest.from_parent(self, name=f"{node.name}.{sub.name}")
+                    SkippedIntegrationTest.from_parent(self, name=f"{node.name}.{sub.name}")  # pyright: ignore[reportUnknownMemberType]
                     for sub in node.body
                     if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and sub.name.startswith("test")
                 )
@@ -77,7 +80,7 @@ def pytest_pycollect_makemodule(module_path: Path, parent: pytest.Collector) -> 
     """without Exempi: collect the module without importing it"""
     if EXEMPI_AVAILABLE:
         return None
-    return SkippedIntegrationFile.from_parent(parent, path=module_path)
+    return SkippedIntegrationFile.from_parent(parent, path=module_path)  # pyright: ignore[reportUnknownMemberType]
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
