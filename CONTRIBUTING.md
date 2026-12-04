@@ -26,11 +26,19 @@ Run all the tests
 make test
 ```
 
-and on the minimum supported Python version (from `requires-python` in `pyproject.toml`)
+and on all supported Python versions (from `requires-python` in `pyproject.toml`, see `make python-versions`)
 
 ```sh
-make test-min
+make test-all
 ```
+
+The integration tests need the Exempi library. Where the tests run:
+
+1. Exempi is installed: locally with uv
+2. no Exempi, but docker or podman: in the test container (`tests/container/Containerfile`), it has Exempi
+3. neither: locally, all integration tests are reported as skipped
+
+Force a mode with `TEST_MODE=local` or `TEST_MODE=container`. A release (`build-publish.sh`, `make release`) fails if the integration tests are skipped.
 
 ## Supported Python versions
 
@@ -49,6 +57,6 @@ The minimum Python version is set in `requires-python` in `pyproject.toml`, curr
     - `MIN-PY <version>` up to the new version: change as the comment says and remove the comment. For 3.12:
         - `from typing_extensions import override` -> `from typing import override`, `make lint-fix` does this (ruff rule UP035)
         - remove the `typing-extensions` dependency: `uv remove typing-extensions`
-3. Run `make format`, `make lint-all`, `make test` and `make test-min`
+3. Run `make format`, `make lint-full` and `make test-all`
 
 People with an older Python can still install the last release that supported it (pip and uv select it automatically).

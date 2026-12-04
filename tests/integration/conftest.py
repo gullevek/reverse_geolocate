@@ -1,11 +1,14 @@
 """
 shared fixtures for the main() integration tests
 
-- XMP files are read/written with the real Exempi library (the tests are not collected if it is missing)
+- XMP files are read/written with the real Exempi library
+  without it the test modules can not be imported: each test is reported as skipped (see SkippedIntegrationFile)
 - the map lookup is replaced by a fake, no network access
 - HOME points to a temporary folder (no real config file is read), the terminal width is fixed
 """
 
+import ast
+import os
 import shutil
 import sys
 from collections.abc import Callable
@@ -13,6 +16,9 @@ from pathlib import Path
 
 import pytest
 from integration_helpers import SAMPLE_FILES, TERMINAL_COLUMNS, FakeLookup, RunResult
+
+# MIN-PY 3.12: import override from typing
+from typing_extensions import override
 
 
 def exempi_available() -> bool:
@@ -27,8 +33,51 @@ def exempi_available() -> bool:
 
 
 EXEMPI_AVAILABLE = exempi_available()
-# without Exempi the script can not be imported, do not collect the tests
-collect_ignore_glob = [] if EXEMPI_AVAILABLE else ["test_*.py"]
+# the test container sets this: the integration tests must run, missing Exempi is an error, not a skip
+if not EXEMPI_AVAILABLE and os.environ.get("REQUIRE_INTEGRATION_TESTS", ""):
+    raise pytest.UsageError("REQUIRE_INTEGRATION_TESTS is set, but the Exempi library is not available")
+# without Exempi the test modules can not be imported (libxmp fails on import)
+# they are collected from the source instead and every test is reported as skipped
+SKIP_REASON = "Exempi library not available (integration test)"
+
+
+class SkippedIntegrationTest(pytest.Item):
+    """one test function of a module that can not be imported, always skipped"""
+
+    @override
+    def runtest(self) -> None:
+        pytest.skip(SKIP_REASON)
+
+    @override
+    def reportinfo(self) -> tuple[Path, int | None, str]:
+        return self.path, None, self.name
+
+
+class SkippedIntegrationFile(pytest.File):
+    """collects the test functions from the source (not imported), parametrized tests count once"""
+
+    @override
+    def collect(self) -> list[pytest.Item]:
+        tree = ast.parse(self.path.read_text(encoding="UTF-8"))
+        items: list[pytest.Item] = []
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+                items.append(SkippedIntegrationTest.from_parent(self, name=node.name))
+            elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                items.extend(
+                    SkippedIntegrationTest.from_parent(self, name=f"{node.name}.{sub.name}")
+                    for sub in node.body
+                    if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and sub.name.startswith("test")
+                )
+        return items
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_pycollect_makemodule(module_path: Path, parent: pytest.Collector) -> pytest.Collector | None:
+    """without Exempi: collect the module without importing it"""
+    if EXEMPI_AVAILABLE:
+        return None
+    return SkippedIntegrationFile.from_parent(parent, path=module_path)
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
@@ -36,8 +85,8 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     if EXEMPI_AVAILABLE:
         return
     terminalreporter.section("integration tests not run", yellow=True)
-    terminalreporter.write_line("Exempi library not available: the tests in tests/integration were not collected.")
-    terminalreporter.write_line("Run the full test suite in a container (docker or podman): make test-container")
+    terminalreporter.write_line("Exempi library not available: all tests in tests/integration were skipped.")
+    terminalreporter.write_line("Install Exempi, or run the tests in a container (install docker or podman): make test")
 
 
 # MARK: environment
