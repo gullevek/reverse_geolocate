@@ -1,0 +1,11 @@
+[flake8]
+max-line-length = 120
+# extend-ignore adds to the flake8 default ignore list (E121, E123, E126, E226, E24, E704, W503, W504)
+# and is also kept if "--ignore" is given on the command line (eg VS Code "flake8.args")
+extend-ignore =
+    # ambigious variable name
+    E741,
+    # whitespace before ':' [conflicts with black/ruff formatting of slices, eg x[a + 1 :]]
+    E203,
+    # line break occurred after a binary operator [wrong triggered by "or" in if]
+    W504

@@ -209,14 +209,12 @@ uv version "$new_version"
 step "Format check"
 make format-check
 step "Lint"
-make lint-all
-# tests on the development Python (.python-version) and on the minimum supported Python (requires-python)
-dev_python=$(uv run --no-sync python -c 'import platform; print(platform.python_version())')
-min_python=$(make -s min-python)
-step "Test on Python ${dev_python} (development version)"
-make test
-step "Test on Python ${min_python} (minimum supported version)"
-make test-min
+make lint-full
+# all tests on every supported Python version: locally if Exempi is installed, else in the test container
+# REQUIRE_INTEGRATION_TESTS: skipped integration tests (no Exempi, no container) are an error for a release
+python_versions=$(make -s python-versions)
+step "Test on Python ${python_versions}"
+REQUIRE_INTEGRATION_TESTS=1 make test-all
 
 # MARK: build
 step "Build"

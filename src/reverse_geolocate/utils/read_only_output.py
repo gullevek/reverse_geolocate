@@ -14,7 +14,6 @@ from reverse_geolocate.utils.long_lat import (
 )
 from reverse_geolocate.utils.statistics import RunStatistics
 from reverse_geolocate.utils.string_helpers import format_len, shorten_path, shorten_string
-from reverse_geolocate.utils.xmp_data import XmpReadError, read_xmp_file
 
 
 # MARK: Read only output
@@ -262,6 +261,9 @@ def run_read_only(work_files: list[str], args: Namespace, statistics: RunStatist
         statistics (RunStatistics): counters, listed and failed are updated
         call_path (Path): normalized folder the script is called from (for the output paths)
     """
+    # imported here: xmp_data loads the Exempi library (libxmp), the output formatting above works without it
+    from reverse_geolocate.utils.xmp_data import XmpReadError, read_xmp_file
+
     read_only_output = create_read_only_output(
         output_list_width_adjust(args),
         len(work_files),
