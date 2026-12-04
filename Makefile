@@ -53,8 +53,8 @@ help:
 	@echo "  sync            sync .venv with uv.lock"
 	@echo "  upgrade         upgrade all dependencies and sync"
 	@echo "  build           clean build into dist/"
-	@echo "  publish-check   abort if the pyproject.toml version is already on opj-pypi"
-	@echo "  publish         publish-check, publish dist/ to opj-pypi"
+	@echo "  publish-check   abort if the pyproject.toml version is already on PYPI_CHECK"
+	@echo "  publish         publish-check, publish dist/ to PYPI_PUBLISH"
 	@echo "  release         publish-check, lock-check, format-check, lint-full, test-all, build, publish"
 	@echo "                  (integration tests must run, skipped is an error)"
 	@echo ""
@@ -64,6 +64,8 @@ help:
 	@echo "  CONTAINER       container tool, default: docker or podman, the first one found"
 	@echo "  PYTHON_MAX      highest Python version for test-all, e.g. PYTHON_MAX=3.14"
 	@echo "  PYTHON_PRERELEASE=1  test-all also on alpha/beta/rc Python versions"
+	@echo "  PYPI_CHECK      index to check for an existing version, default: https://pypi.org/simple/"
+	@echo "  PYPI_PUBLISH    upload URL for publish, default: https://upload.pypi.org/legacy/"
 	@echo "  PYTHON_VERSIONS override the Python versions for test-all, e.g. PYTHON_VERSIONS=\"3.11 3.14\""
 
 check: format-check lint test
@@ -219,33 +221,39 @@ build:
 	rm -rf dist
 	uv build
 
-PYPI_HOST := https://packages.omnicomproduction.jp
-PYPI_URL := $(PYPI_HOST)/api/packages/PyPI/pypi
+# package index: PYPI_CHECK (simple index, to check if a version exists), PYPI_PUBLISH (upload URL)
+# override both for another index, e.g. Test PyPI:
+#   make publish PYPI_CHECK=https://test.pypi.org/simple/ PYPI_PUBLISH=https://test.pypi.org/legacy/
+PYPI_CHECK ?= https://pypi.org/simple/
+PYPI_PUBLISH ?= https://upload.pypi.org/legacy/
+# without a trailing "/", and the host for uv auth (scheme://host)
+PYPI_CHECK_URL = $(patsubst %/,%,$(PYPI_CHECK))
+PYPI_CHECK_HOST = $(shell echo '$(PYPI_CHECK)' | sed -E 's|^([a-z]+://[^/]+).*|\1|')
 
-# abort if the version in pyproject.toml is already published on opj-pypi
-# the index needs authentication, the token is taken from "uv auth login" (same as for uv publish/install)
+# abort if the version in pyproject.toml is already on the index (PYPI_CHECK)
+# a token from "uv auth login <host>" is used if there is one (private index), pypi.org needs none
 # the token is passed to curl via stdin config, so it is not visible in the process list
 publish-check:
 	@version="$$(uv version --short)" || exit 1; \
-	token="$$(uv auth token $(PYPI_HOST) 2>/dev/null)" \
-		|| { echo "No uv auth token for $(PYPI_HOST), run: uv auth login $(PYPI_HOST)"; exit 1; }; \
+	token="$$(uv auth token $(PYPI_CHECK_HOST) 2>/dev/null)" || token=""; \
+	if [ -n "$$token" ]; then auth="user = \"__token__:$$token\""; else auth=""; fi; \
 	index="$$(mktemp)"; \
-	status="$$(printf 'user = "__token__:%s"\n' "$$token" \
-		| curl -s -K - -o "$$index" -w '%{http_code}' "$(PYPI_URL)/simple/$(PACKAGE_NAME)/")"; \
+	status="$$(printf '%s\n' "$$auth" \
+		| curl -s -K - -o "$$index" -w '%{http_code}' "$(PYPI_CHECK_URL)/$(PACKAGE_NAME)/")"; \
 	if [ "$$status" = "404" ]; then \
 		rm -f "$$index"; echo "$(PACKAGE_NAME) $$version: not published yet (first release)"; exit 0; \
 	fi; \
 	if [ "$$status" != "200" ]; then \
-		rm -f "$$index"; echo "Cannot read the opj-pypi index for $(PACKAGE_NAME) (HTTP $$status)"; exit 1; \
+		rm -f "$$index"; echo "Cannot read the index $(PYPI_CHECK_URL)/$(PACKAGE_NAME)/ (HTTP $$status)"; exit 1; \
 	fi; \
 	if grep -qF -e "$(PACKAGE_MODULE)-$$version-" -e "$(PACKAGE_MODULE)-$$version.tar.gz" "$$index"; then \
-		rm -f "$$index"; echo "$(PACKAGE_NAME) $$version is already published on opj-pypi, update the version in pyproject.toml"; exit 1; \
+		rm -f "$$index"; echo "$(PACKAGE_NAME) $$version is already published on $(PYPI_CHECK_URL), update the version in pyproject.toml"; exit 1; \
 	fi; \
 	rm -f "$$index"; \
-	echo "$(PACKAGE_NAME) $$version: not published yet"
+	echo "$(PACKAGE_NAME) $$version: not published yet on $(PYPI_CHECK_URL)"
 
 publish: publish-check
-	uv publish --publish-url $(PYPI_URL) --check-url $(PYPI_URL)/simple --username __token__
+	uv publish --publish-url $(PYPI_PUBLISH) --check-url $(PYPI_CHECK) --username __token__
 
 # full release: version check first (abort before running all checks), lock check, checks, all Python versions,
 # clean build, publish
